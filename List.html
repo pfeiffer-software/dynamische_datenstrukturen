@@ -158,7 +158,7 @@ return count;</pre><p>Jede Anweisung endet mit <code>;</code>. Schreibe öffnend
   <details id="callHistory" class="call-history"><summary>Letzte Methodenaufrufe</summary><ol id="callLog"></ol></details>
  </section></div>
 </main>
-<dialog id="introDialog" class="intro-dialog"><p>Die Krankenkasse VitaPlus gibt euch elf Systembereiche zur Freigabe. Ihr beginnt mit zwei Patienten und ihren Verbindungen. Danach entdeckt ihr Schritt für Schritt die Werkzeuge der Verwaltung.</p><button id="startGame" class="primary full">Bedienung kennenlernen</button></dialog>
+<dialog id="introDialog" class="intro-dialog"><p>Die Krankenkasse VitaPlus gibt euch elf Systembereiche zur Freigabe. Ihr beginnt mit zwei Patienten und ihren Verbindungen. Danach entdeckt ihr Schritt für Schritt die Werkzeuge der Verwaltung.</p><button id="startGame" class="primary full">Los geht’s</button></dialog>
 <dialog id="tourDialog" class="intro-dialog"><h2>So findest du dich zurecht</h2><ol class="tour-list"><li><strong>Dein Auftrag</strong><p>Im Querformat steht der Aufgabenbereich links, im Hochformat über der Arbeitsfläche. Lies hier das Ziel und nutze bei Bedarf den Hinweis. Du kannst den Bereich einklappen oder in der Großansicht öffnen.</p></li><li><strong>Werkzeuge und Rückgaben</strong><p>Rechts findest du die Eingabefelder und Knöpfe. Die Rückgabeanzeige zeigt dir, was eine Methode liefert. Ab Level 4 liest du die verborgenen Patientendaten mit getContent() aus.</p></li><li><strong>Knoten und Pfeile</strong><p>Darunter liegt die Arbeitsfläche. Verschiebe Karten mit dem Finger und folge ihren Pfeilen. „Auftrag prüfen“ kontrolliert dein Ergebnis. Am Ende jedes Levels beantwortest du Transferfragen. Ab Level 4 löst du davor eine Codeaufgabe mit den Listenmethoden. Vor den Codeaufgaben dokumentierst du die neu eingeführten Methoden. Deine Einträge kannst du beim Programmieren jederzeit öffnen. Transferfragen und Dokumentation öffnen sich in der Großansicht. Bei einem neuen Auftrag schließt sie sich wieder. Über „Mein Arbeitsblatt“ und „Meine Dokumentation“ erreichst du jederzeit deine Einträge. Das PDF enthält zuerst deine Methodendokumentation und anschließend eine Korrekturtabelle für die gemeinsame Besprechung.</p></li></ol><button id="startTour" class="primary full">Los geht’s</button></dialog>
 <dialog id="taskDialog" class="task-dialog" aria-label="Aufgabenbereich in Großansicht"></dialog>
 <dialog id="mistakeDialog" class="intro-dialog"><h2 id="mistakeTitle">Prüfe den ausgewählten Patienten</h2><p id="mistakeText"></p><button id="closeMistake" class="primary full">Auftrag erneut bearbeiten</button></dialog>
@@ -1033,7 +1033,7 @@ function executeListMethod(method,{receiver=activeList,arg,fromCode=false}={}){
  return {value,cancelled:false};
 }
 
-function storePayload(){return {version:4,revision:13,game:clone(game),snapshot:snapshot(),activeList};}
+function storePayload(){return {version:4,revision:14,game:clone(game),snapshot:snapshot(),activeList};}
 function save(){
  if(practice||lab)return;
  try{localStorage.setItem(STORAGE_KEY,JSON.stringify(storePayload()));storageWorks=true;}catch(e){storageWorks=false;}
@@ -1161,7 +1161,7 @@ function initGame(){
  window.addEventListener('resize',()=>{updateMissionOffsets();visibleNames().forEach(renderContext);});
  let loaded=false;try{const raw=localStorage.getItem(STORAGE_KEY)||localStorage.getItem(PREVIOUS_KEY)||localStorage.getItem(OLDER_KEY)||localStorage.getItem(LEGACY_KEY);if(raw){loadPayload(JSON.parse(raw));loaded=true;}}catch(e){storageWorks=false;}
  if(!loaded)loadCase(0);else showResult('Willkommen zurück','Dein letzter Auftrag ist wieder geöffnet.');
- $('startGame').onclick=()=>{$('introDialog').close();$('tourDialog').showModal();};if(!loaded)$('introDialog').showModal();
+ $('startGame').onclick=()=>{$('introDialog').close();setMissionCollapsed(false);};if(!loaded)$('introDialog').showModal();
 }
 
 
