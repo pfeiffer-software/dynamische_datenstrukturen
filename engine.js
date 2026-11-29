@@ -16,10 +16,10 @@ const Lab = (() => {
   function create(kind,capacity=0,values=[]) {
     return {kind,cells:kind === "Array" ? Array.from({length:capacity},(_,i)=>i<values.length?values[i]:cell(0)) : [...values],cur:-1};
   }
-  function initial(kind,variant="basis") {
+  function initial(kind,variant="basis",legacyArray=false) {
     const cfg=config(variant), name=names[kind], data=cfg.values.map((n,i)=>cell(n,i));
     return {kind,name,variant,refs:{[name]:0},heap:[create(kind,data.length+cfg.spare,data)],lengths:{[name]:data.length},
-      vars:{wert:{type:"Integer",value:cell(null)},test:{type:"boolean",value:cell(false)}},seen:[],
+      legacyArray,vars:kind==="Array"&&!legacyArray?{}:{wert:{type:"Integer",value:cell(null)},test:{type:"boolean",value:cell(false)}},seen:[],
       cost:{read:0,write:0,move:0,add:0,del:0,query:0,helper:0,admin:0,slots:0,variables:0},
       last:"Bereit für die erste Operation.",mark:null};
   }
@@ -86,6 +86,15 @@ const Lab = (() => {
     if(type==="boolean"?typeof c.v!=="boolean":typeof c.v!=="number"&&!(c.v===null&&type==="Integer"))fail("Der Rückgabewert passt nicht zum Typ der Zielvariable.");
     s.vars[name].value={...c};
   }
+  function arrayIndex(s,ref,index,i) {
+    const d=obj(s,ref),p=int(expression(s,index,i));
+    if(d.kind!=="Array")fail("Wählt einen Arrayplatz.");
+    if(p<0||p>=d.cells.length)fail("Der Index liegt außerhalb der Kapazität von "+ref+".");
+    return p;
+  }
+  function recordRead(s,c) {
+    if(c.id!==null&&!s.seen.includes(c.id))s.seen.push(c.id);
+  }
   function apply(s,c,i) {
     const e=x=>expression(s,x,i), a=c.op;
     if(a==="neu"||a==="variable") {
@@ -105,15 +114,24 @@ const Lab = (() => {
     if(!ops[d.kind].includes(a))fail("Diese Operation gehört zu einer anderen Datenstruktur.");
     let p=d.cur, r, change=false;
     const input=()=>{const v=e(c.value);if(typeof v.v==="boolean")fail("Hier wird ein Zahlenwert benötigt.");return v;};
-    if(a==="lesen"||a==="schreiben"){p=int(e(c.index));if(p<0||p>=n)fail("Der Index liegt außerhalb der Arraykapazität.");}
+    if(a==="lesen"||a==="schreiben"){p=int(e(c.index));if(p<0||p>=n)fail("Der Index liegt außerhalb der Kapazität von "+c.ref+".");}
     if(a==="top"||a==="pop"||a==="push")p=n-1;
     if(a==="front"||a==="dequeue")p=0;
     switch(a){
       case "lesen":case "top":case "front":case "getContent":
-        r=cs[p]||cell(null);if(r.id!==null&&!s.seen.includes(r.id))s.seen.push(r.id);break;
+        r=cs[p]||cell(null);recordRead(s,r);
+        if(c.declare){validName(s,c.out);s.vars[c.out]={type:"int",value:cell(null)};s.cost.variables++;}
+        break;
       case "isEmpty":r=cell(n===0);break;
       case "hasAccess":r=cell(p>=0);break;
-      case "schreiben":{const v=input();int(v);cs[p]=v;change=true;break;}
+      case "schreiben":{
+        let v;
+        if(c.from){
+          const j=arrayIndex(s,c.from.ref,c.from.index,i);
+          v=obj(s,c.from.ref).cells[j];recordRead(s,v);s.cost.read++;
+        }else v=input();
+        int(v);cs[p]={...v};change=true;break;
+      }
       case "setContent":{const v=input();if(p>=0&&v.v!==null){cs[p]=v;change=true;}break;}
       case "anzahl":{const k=int(e(c.value));if(k<0||k>n)fail("Die logische Anzahl muss innerhalb der Kapazität liegen.");s.lengths[c.ref]=k;change=true;break;}
       case "referenz":if(obj(s,c.source).kind!=="Array")fail("Die Quelle muss ein Array sein.");s.refs[c.ref]=s.refs[c.source];s.lengths[c.ref]=s.lengths[c.source];change=true;break;
@@ -130,6 +148,8 @@ const Lab = (() => {
     s.cost[categories[a]]++;
     s.mark={ref:c.ref,pos:categories[a]==="move"?d.cur:p,op:a};
     if(r){assign(s,c.out,r);s.last=c.out+" = "+r.v;}
+    else if(s.kind==="Array"&&a==="referenz")s.last=c.ref+" verweist jetzt wie "+c.source+" auf Speicher "+(s.refs[c.ref]+1)+".";
+    else if(s.kind==="Array"&&a==="schreiben")s.last=c.ref+"["+p+"] enthält jetzt "+cs[p].v+".";
     else s.last=(a==="anzahl"?"Anzahl geändert":a==="referenz"?"Referenz zugewiesen":a+"()")+(change||categories[a]==="move"?" · ausgeführt":" · ohne Änderung");
   }
   function test(s,c,i){
@@ -161,7 +181,7 @@ const Lab = (() => {
         if(!Number.isInteger(cmd.times)||cmd.times<0||cmd.times>128||loopIndex)fail("Wählt 0 bis 128 Wiederholungen. Verschachtelte Zählschleifen sind gesperrt.");
       }else test(sample,cmd.cond,loopIndex?0:undefined);
       for(const child of cmd.body){
-        if(["neu","variable"].includes(child.op))fail("Legt Hilfsmittel vor dem Block an.");
+        if(child.declare||["neu","variable"].includes(child.op))fail("Legt Hilfsmittel vor dem Block an.");
         validate(s,child,loopIndex||cmd.block==="for");
       }
       return;
@@ -172,6 +192,11 @@ const Lab = (() => {
     if(!ops[d.kind].includes(cmd.op))fail("Unbekannte Methode.");
     if(cmd.index!==undefined)int(ev(cmd.index));
     if(cmd.value!==undefined)int(ev(cmd.value));
+    if(cmd.from){if(cmd.op!=="schreiben"||obj(s,cmd.from.ref).kind!=="Array")fail("Wählt ein Quellarray.");int(ev(cmd.from.index));}
+    if(cmd.declare){
+      if(cmd.op!=="lesen")fail("Der Startwert muss aus einem Array gelesen werden.");
+      validName(s,cmd.out);sample.vars[cmd.out]={type:"int",value:cell(0)};
+    }
     if(cmd.op==="referenz"&&obj(s,cmd.source).kind!=="Array")fail("Wählt eine Arrayreferenz.");
     const tag=categories[cmd.op];
     if(tag==="read"||tag==="query")assign(sample,cmd.out,cell(tag==="read"?0:false));
@@ -197,15 +222,15 @@ const Lab = (() => {
     if(a==="neu")line=type(c.kind)+" "+c.name+" = new "+(c.kind==="Array"?"int["+expr(c.capacity)+"]":type(c.kind)+"()")+";"+(c.kind==="Array"?"\n"+pad+"int anzahl_"+c.name+" = 0;":"");
     else if(a==="variable")line=c.type+" "+c.name+" = "+expr(c.value)+";";
     else if(a==="setzen")line=c.out+" = "+expr(c.value)+";";
-    else if(a==="lesen")line=c.out+" = "+ref+"["+expr(c.index)+"];";
-    else if(a==="schreiben")line=ref+"["+expr(c.index)+"] = "+expr(c.value)+";";
+    else if(a==="lesen")line=(c.declare?"int ":"")+c.out+" = "+ref+"["+expr(c.index)+"];";
+    else if(a==="schreiben")line=ref+"["+expr(c.index)+"] = "+(c.from?c.from.ref+"["+expr(c.from.index)+"]":expr(c.value))+";";
     else if(a==="anzahl")line="anzahl_"+ref+" = "+expr(c.value)+";";
     else if(a==="referenz")line=ref+" = "+c.source+";\n"+pad+"anzahl_"+ref+" = anzahl_"+c.source+";";
     else line=(c.out?c.out+" = ":"")+ref+"."+a+"("+(c.value===undefined?"":expr(c.value))+");";
     return pad+line;
   }
   function code(s,commands){
-    return "// Methodenrumpf · "+type(s.kind)+" "+s.name+" ist vorgegeben.\n"+(s.kind==="Array"?"int anzahl_"+s.name+" = "+config(s.variant).values.length+";\n":"")+"Integer wert = null;\nboolean test = false;\n"+commands.map(x=>java(x)).join("\n");
+    return "// Methodenrumpf · "+type(s.kind)+" "+s.name+" ist vorgegeben.\n"+(s.kind==="Array"?"int anzahl_"+s.name+" = "+config(s.variant).values.length+";\n":"")+(s.kind!=="Array"||s.legacyArray?"Integer wert = null;\nboolean test = false;\n":"")+commands.map(x=>java(x)).join("\n");
   }
   return {kinds,names,tasks,config,initial,clone,ops,labels,categories,total,obj,logical,goal,verdict,apply,run,execute,validate,java,code,test,type,validName,expression};
 })();

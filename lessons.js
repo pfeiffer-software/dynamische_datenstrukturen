@@ -3,6 +3,7 @@ const Lessons = (() => {
   const titles=["Einen Wert suchen","Zwei Werte vertauschen","Ein Spiel entfernen","Ein Spiel hinzufügen"];
   function brief(s,t){
     const target=Lab.config(s.variant).target;
+    if(s.kind==="Array"&&t===0)return "Kommt "+target+" im Array vor? Lest die Werte aus und erhaltet die ursprüngliche Reihenfolge.";
     return ["Untersucht, ob "+target+" vorkommt. Lest die Werte mit den Methoden aus und erhaltet die ursprüngliche Reihenfolge.",
       "Vertauscht die benachbarten Werte 75 und 31. Alle anderen Spiele sollen ihren Platz behalten.",
       "Entfernt das Spiel mit der Bewertung 18. Erhaltet die Reihenfolge der übrigen Spiele.",
@@ -10,10 +11,10 @@ const Lessons = (() => {
   }
   const hints={
     Array:[
-      ["Wie erreicht ihr einen Speicherplatz?","Untersucht die belegten Plätze über ihre Indizes.","Startet mit Index 0. Lest je einen Wert und erhöht den Index, bis ihr entscheiden könnt."],
-      ["Was passiert mit dem alten Wert beim Überschreiben?","Sichert die beiden Bewertungen, bevor ihr sie an ihre neuen Plätze schreibt.","Legt eine zweite Zahlenvariable an. Lest 75 und 31 in verschiedene Variablen. Schreibt sie an die jeweils andere Position."],
-      ["Wie lässt sich eine Lücke in der Mitte schließen?","Verschiebt die nachfolgenden Werte jeweils um einen Platz nach links.","Lest den rechten Nachbarn der Lücke und schreibt seinen Wert in die Lücke. Wiederholt das bis zum Ende und verringert die logische Anzahl."],
-      ["Ist hinter dem letzten Spiel noch ein Platz frei?","Prüft die Kapazität. Ist das Array voll, braucht ihr ein größeres Array.","Legt bei Bedarf ein Hilfsarray an, übertragt jeden belegten Platz und setzt die Hauptreferenz auf das neue Array. Schreibt 64 an den ersten freien Platz und passt die logische Anzahl an."]],
+      ["Wie erreicht ihr einen Speicherplatz?","Untersucht die belegten Plätze über ihre Indizes.","Wählt Platz 0 und lest den Wert in eine neue Variable. Wählt den nächsten Platz und verwendet dieselbe Variable, bis ihr entscheiden könnt."],
+      ["Was passiert mit dem alten Wert beim Überschreiben?","Sichert einen Wert in einer Variablen. Den anderen könnt ihr direkt von seinem Speicherplatz übernehmen.","Lest 75 in temp. Überschreibt diesen Platz mit dem Inhalt des Nachbarplatzes. Schreibt anschließend temp an den Platz, an dem 31 stand."],
+      ["Wie lässt sich eine Lücke in der Mitte schließen?","Verschiebt die nachfolgenden Werte jeweils um einen Platz nach links.","Wählt die Lücke als Ziel und den rechten Nachbarn als Quelle. Wiederholt das Verschieben bis zum letzten Spiel. Ändert dann die Anzahl belegter Plätze."],
+      ["Ist hinter dem letzten Spiel noch ein Platz frei?","Prüft die Kapazität. Ist das Array voll, braucht ihr ein größeres Array.","Wählt bei Platzmangel »+ Neues Array« und übertragt die bisherigen Spiele. Schreibt 64 an den nächsten Platz und ändert die Anzahl belegter Plätze. Ein zusätzliches Array könnt ihr dann als Hauptarray verwenden."]],
     Stack:[
       ["Wie kommt ihr an ein verdecktes Spiel unter dem obersten?","Sichert abgenommene Spiele, damit ihr den Stapel wiederherstellen könnt.","Lest oben mit top(). Sichert den Wert vor pop(). Legt abgenommene Werte in umgekehrter Abnahmereihenfolge wieder auf."],
       ["Welche Elemente liegen über den beiden Tauschpartnern?","Sichert die verdeckenden Elemente und die beiden Tauschpartner getrennt.","Nehmt die oberen Werte nacheinander mit top() und pop() ab. Legt die Tauschpartner in vertauschter Reihenfolge und anschließend die übrigen Werte zurück."],
@@ -42,15 +43,19 @@ const Lessons = (() => {
     const times=(k,fn)=>{for(let i=0;i<k;i++)fn(i);};
     const rotate=()=>{read();take();put();};
     const move=(from,to)=>{read("wert",from);take(from);put("wert",to);};
-    const ar=(i,out="wert")=>op("lesen",{index:String(i),out});
-    const aw=(i,value="wert",r=ref)=>op("schreiben",{index:String(i),value},r);
     const idx=values.indexOf(75), rem=values.indexOf(18), found=values.indexOf(target);
     if(s.kind==="Array"){
-      if(t===0)times(found<0?n:found+1,i=>ar(i));
-      if(t===1){variable("merker");ar(idx,"merker");ar(idx+1);aw(idx);aw(idx+1,"merker");}
-      if(t===2){for(let i=rem+1;i<n;i++){ar(i);aw(i-1);}op("anzahl",{value:String(n-1)});}
-      if(t===3){if(!spare){aux("Array",n+1);times(n,i=>{ar(i);aw(i,"wert","hilfe");});op("referenz",{source:"hilfe"});}
-        aw(n,"64");op("anzahl",{value:String(n+1)});}
+      const readAt=(index,declare=false)=>op("lesen",{index:String(index),out:"temp",declare});
+      const copy=(to,dest,from,src)=>op("schreiben",{index:String(dest),from:{ref:from,index:String(src)}},to);
+      if(t===0)times(found<0?n:found+1,i=>readAt(i,i===0));
+      if(t===1){readAt(idx,true);copy(ref,idx,ref,idx+1);op("schreiben",{index:String(idx+1),value:"temp"});}
+      if(t===2){for(let i=rem+1;i<n;i++)copy(ref,i-1,ref,i);op("anzahl",{value:String(n-1)});}
+      if(t===3){
+        const dest=spare?ref:"neuesArray";
+        if(!spare){cmds.push({op:"neu",name:dest,kind:"Array",capacity:String(n+1)});times(n,i=>copy(dest,i,ref,i));}
+        op("schreiben",{index:String(n),value:"64"},dest);op("anzahl",{value:String(n+1)},dest);
+        if(!spare)op("referenz",{source:dest});
+      }
     }
     if(s.kind==="Stack"){
       if(t===0||t===2){aux("Stack");const above=t===2?n-1-rem:found<0?n:n-1-found;

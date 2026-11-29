@@ -13,12 +13,14 @@
  const sel=(name,items,value)=>'<select id="'+name+'">'+options(items,value)+'</select>';
  const input=(name,value,list="")=>'<input id="'+name+'" autocomplete="off" value="'+E(value??"")+'" '+(list?'list="'+list+'"':'')+'>';
  const saved=(k,t,v="basis")=>db.results[[k,t,v].join("/")]||[];
+ const arrayUI=ArrayWorkspace.create({state:()=>s,getBlock:()=>block,issue,render,canUndo:()=>rec().commands.length>0});
+ function initialFor(k,v,r){return Lab.initial(k,v,k==="Array"&&r.arrayVersion!==2);}
  function persist(){try{localStorage.setItem(key,JSON.stringify(db));storageOK=true;}catch{storageOK=false;toast("Speichern auf diesem Gerät ist blockiert. Die Sitzung bleibt geöffnet.");}}
  function toast(msg){$("notice").textContent=msg;$("notice").classList.add("show");clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$("notice").classList.remove("show"),3600);}
- function newRec(){return {commands:[],answer:null,demo:false,hint:0};}
- function replay(){s=Lab.initial(kind,variant);for(const c of rec().commands)s=Lab.execute(s,c);}
+ function newRec(){return {...(kind==="Array"?{arrayVersion:2}:{}),commands:[],answer:null,demo:false,hint:0};}
+ function replay(){s=initialFor(kind,variant,rec());for(const c of rec().commands)s=Lab.execute(s,c);}
  function load(k,t=0,v="basis"){
-   kind=k;task=t;variant=v;focusTask[k]=t;db.attempts[id()]??=newRec();replay();activeRef=s.name;form={};block=null;feedback="";render();
+   kind=k;task=t;variant=v;focusTask[k]=t;db.attempts[id()]??=newRec();if(kind==="Array"&&!rec().commands.length)rec().arrayVersion=2;arrayUI.reset();replay();activeRef=s.name;form={};block=null;feedback="";render();
  }
  function head(){
    $("top").innerHTML='<div class="top-inner">'+btn("home",'<span class="brand-icon">'+I("lab",25)+'</span>DataStructure <b>Lab</b>',"brand")+
@@ -72,23 +74,26 @@
    }
  }
  function metrics(st){
+   if(st.kind==="Array")return arrayUI.metrics(st);
    return '<div class="metrics">'+Object.entries(Lab.labels).map(([k,name])=>'<div><b>'+st.cost[k]+'</b><span>'+name+'</span></div>').join("")+'</div>';
  }
  function codeBox(txt){return '<pre class="code" tabindex="0"><code>'+View.highlight(txt)+'</code></pre>';}
+ function blockTools(){return block?'<div class="inline-head"><strong>Block zusammenstellen</strong><span>'+block.body.length+' Anweisungen</span></div><p>Methodenbuttons fügen Anweisungen hinzu. Führt den fertigen Block anschließend aus.</p>'+codeBox(Lab.java(block))+'<div class="actions">'+btn("runblock","Block ausführen","primary")+btn("popblock","Letzte Zeile entfernen","small",block.body.length?"":"disabled")+btn("cancelblock","Verwerfen","small")+'</div>':'<p>Fasst Methodenaufrufe in einem Block zusammen. Die Operationen zählen bei jedem Durchlauf.</p><div class="actions">'+btn("build","Zählschleife (for)","small",'data-b="for"')+btn("build","Bedingte Schleife (while)","small",'data-b="while"')+btn("build","Verzweigung (if)","small",'data-b="if"')+'</div>';}
  function tools(){
+   if(kind==="Array")return arrayUI.tools(s,rec().commands,blockTools(),codeBox);
    const buttons=[["messung","Aufwand"],["java","Java-Code"],["block","Schleifen & Bedingungen"]];
    return '<section class="panel bottom"><div class="tabs" role="group" aria-label="Auswertungsansicht">'+buttons.map(([v,label])=>btn("tab",label,tab===v?"selected":"",'data-v="'+v+'" aria-pressed="'+(tab===v)+'"')).join("")+'</div><div class="bottom-body">'+
     (tab==="java"?'<div class="inline-head"><strong>Java · Methodenrumpf</strong>'+btn("copy",I("copy",15)+' Kopieren',"small")+'</div>'+codeBox(Lab.code(s,rec().commands)):
-     tab==="block"?block?'<div class="inline-head"><strong>Block zusammenstellen</strong><span>'+block.body.length+' Anweisungen</span></div><p>Methodenbuttons fügen Anweisungen hinzu. Führt den fertigen Block anschließend aus.</p>'+codeBox(Lab.java(block))+'<div class="actions">'+btn("runblock","Block ausführen","primary")+btn("popblock","Letzte Zeile entfernen","small",block.body.length?"":"disabled")+btn("cancelblock","Verwerfen","small")+'</div>':'<p>Fasst Methodenaufrufe in einem Block zusammen. Die Operationen zählen bei jedem Durchlauf.</p><div class="actions">'+btn("build","Zählschleife (for)","small",'data-b="for"')+btn("build","Bedingte Schleife (while)","small",'data-b="while"')+btn("build","Verzweigung (if)","small",'data-b="if"')+'</div>':
+     tab==="block"?blockTools():
      '<div class="inline-head"><strong>'+Lab.total(s)+' Operation'+(Lab.total(s)===1?'':'en')+'</strong>'+btn("rules","Zählregeln","link")+'</div>'+metrics(s))+'</div></section>';
  }
  function work(){
    const other=Object.keys(s.refs).filter(n=>n!==s.name);
-   const listVals=['wert','64','31','18','75','0',...Object.keys(s.vars).filter(n=>s.vars[n].type!=="boolean"),...(block?.block==="for"?["i","i + 1"]:[])];
+   const listVals=[...(kind==='Array'?[]:['wert']),'64','31','18','75','0',...Object.keys(s.vars).filter(n=>s.vars[n].type!=="boolean"),...(block?.block==="for"?["i","i + 1"]:[])];
    root.innerHTML='<div class="workspace kind-'+kind+'"><div class="crumb">'+btn("home",I("grid",15)+' Laborübersicht',"link")+'<span>/</span> '+kind+'</div><div class="work-head"><div><div class="eyebrow">Expertenbereich</div><h1>'+kind+'</h1></div><div class="actions">'+btn("variants","Testfälle","small")+'</div></div><nav class="tasknav" aria-label="Untersuchungsaufgaben">'+Lab.tasks.map((t,i)=>btn("task",'<span class="task-no">'+(saved(kind,i).length?I("check",14):i+1)+'</span>'+t,i===task?"selected":"",'data-t="'+i+'" aria-current="'+(i===task?"step":"false")+'"')).join("")+'</nav>'+
     '<section class="brief"><div><span class="eyebrow">'+(variant==="basis"?'Aufgabe '+(task+1)+' von 4':'Zusatzversuch · '+variantName(variant))+'</span><h2>'+Lessons.titles[task]+'</h2><p>'+Lessons.brief(s,task)+'</p></div>'+btn("hint",I("help",17)+' Hilfe',"small")+'</section>'+
-    '<div class="bench"><section class="panel data"><div class="panel-head"><h3>'+I("lab")+' Datenbestand</h3><div>'+btn("undo",I("undo",17),"square",'aria-label="Letzte Operation rückgängig" title="Rückgängig" '+(rec().commands.length&&!block?"":"disabled"))+
-    btn("reset",I("reset",17),"square",'aria-label="Versuch zurücksetzen" title="Versuch zurücksetzen"')+'</div></div><div class="diagrams">'+[s.name,...other].map(n=>View.diagram(s,n,task)).join("")+'</div><div class="memory">'+Object.entries(s.vars).map(([n,v])=>'<code>'+E(n)+' = <b>'+E(v.value.v)+'</b></code>').join("")+'</div><div class="status" role="status">'+E(s.last)+'</div></section>'+controls()+'</div>'+
+    (kind==="Array"?arrayUI.bench(task):'<div class="bench"><section class="panel data"><div class="panel-head"><h3>'+I("lab")+' Datenbestand</h3><div>'+btn("undo",I("undo",17),"square",'aria-label="Letzte Operation rückgängig" title="Rückgängig" '+(rec().commands.length&&!block?"":"disabled"))+
+    btn("reset",I("reset",17),"square",'aria-label="Versuch zurücksetzen" title="Versuch zurücksetzen"')+'</div></div><div class="diagrams">'+[s.name,...other].map(n=>View.diagram(s,n,task)).join("")+'</div><div class="memory">'+Object.entries(s.vars).map(([n,v])=>'<code>'+E(n)+' = <b>'+E(v.value.v)+'</b></code>').join("")+'</div><div class="status" role="status">'+E(s.last)+'</div></section>'+controls()+'</div>')+
     '<section class="checkbar"><div>'+(task===0?'<label>Ist '+Lab.config(variant).target+' vorhanden? <select id="answer"><option value="">Antwort wählen</option><option value="ja" '+(rec().answer===true?"selected":"")+'>Ja</option><option value="nein" '+(rec().answer===false?"selected":"")+'>Nein</option></select></label>':'<strong>Zielzustand prüfen</strong>')+'<div class="feedback" role="status">'+E(feedback)+'</div></div>'+btn("check",I("check",17)+' Ziel prüfen',"primary",block?"disabled":"")+'</section>'+tools()+
     '<datalist id="numbers">'+[...new Set(["0","1","2","3","4","5",...listVals])].map(x=>'<option value="'+E(x)+'">').join("")+'</datalist><datalist id="values">'+[...new Set(listVals)].map(x=>'<option value="'+E(x)+'">').join("")+'</datalist></div>';
  }
@@ -112,11 +117,13 @@
    dialog("Demonstration · "+Lab.tasks[task],'<div class="inline-head"><b>Schritt '+dem.i+' von '+dem.steps.length+'</b><span>'+Lab.total(dem.s)+' Operationen</span></div><div class="demo-diagrams">'+Object.keys(dem.s.refs).map(n=>View.diagram(dem.s,n,task)).join("")+'</div>'+codeBox(dem.i?Lab.java(dem.steps[dem.i-1]):'// Ausgangszustand')+'<p>'+E(dem.s.last)+'</p><div class="actions">'+(end?'':btn("demostep","Einzelschritt","small")+btn("demoauto",timer?"Pause":"Abspielen","small"))+btn("demoend","Lösungsweg übernehmen","primary")+'</div><p class="meta">Übernehmen ersetzt den aktuellen Versuch und kennzeichnet ihn als Demonstration. Gesicherte Lösungen bleiben erhalten.</p>',"demo");
  }
  function advanceDemo(){if(dem.i<dem.steps.length){dem.s=Lab.execute(dem.s,dem.steps[dem.i++]);}if(dem.i===dem.steps.length){clearInterval(timer);timer=null;}demoView();}
- function rules(){dialog("So zählt das Labor",'<p>Gezählt werden tatsächlich ausgeführte Aufrufe auf Haupt- und Hilfsstrukturen. Ein Leseaufruf mit Speicherung in einer Variablen zählt einmal. Ein erlaubter, wirkungsloser Aufruf zählt ebenfalls.</p><p>Positionsbefehle umfassen toFirst, toLast und next. isEmpty und hasAccess zählen auch in Bedingungen, einschließlich der letzten Prüfung einer while-Schleife. Reine Zahlenvergleiche und Schleifenzähler sind frei.</p><p>Eigene Variablendeklarationen, Zuweisungen, Referenzwechsel und Änderungen der logischen Anzahl zählen als Verwaltung. Das Anlegen einer Hilfsstruktur zählt einmal.</p><p>Neue Arrayplätze und neue Variablen sind separate Speicherangaben. Die zwei vorgegebenen Variablen sind Grundausstattung. Die Werte beschreiben sichtbare Operationen, interne Laufzeiten und Byteverbrauch werden nicht gemessen.</p>');}
+ function rules(){
+   if(kind==="Array"){dialog("So zählt das Array-Labor",'<p><b>Datenzugriffe.</b> Jeder gelesene und jeder überschriebene Arrayplatz zählt einzeln. Eine direkte Übertragung zählt einen Lese- und einen Schreibzugriff. Das Auswählen eines Platzes ist kostenlos.</p><p><b>Verwaltung.</b> Eine separate Variablendeklaration oder Zuweisung, ein neues Array, eine Änderung der logischen Anzahl oder ein Referenzwechsel zählen jeweils einmal. Das Speichern einer Leserückgabe zählt zusammen mit dem Lesezugriff einmal, auch bei der ersten Initialisierung einer Variablen.</p><p><b>Speicher.</b> Zusätzliche Variablen und neu reservierte Arrayplätze werden gesondert ausgewiesen. Sie erhöhen die Operationssumme nicht. In Schleifen zählt jeder tatsächlich ausgeführte Zugriff.</p>');return;}
+   dialog("So zählt das Labor",'<p>Gezählt werden tatsächlich ausgeführte Aufrufe auf Haupt- und Hilfsstrukturen. Ein Leseaufruf mit Speicherung in einer Variablen zählt einmal. Ein erlaubter, wirkungsloser Aufruf zählt ebenfalls.</p><p>Positionsbefehle umfassen toFirst, toLast und next. isEmpty und hasAccess zählen auch in Bedingungen, einschließlich der letzten Prüfung einer while-Schleife. Reine Zahlenvergleiche und Schleifenzähler sind frei.</p><p>Eigene Variablendeklarationen, Zuweisungen, Referenzwechsel und Änderungen der logischen Anzahl zählen als Verwaltung. Das Anlegen einer Hilfsstruktur zählt einmal.</p><p>Neue Arrayplätze und neue Variablen sind separate Speicherangaben. Die zwei vorgegebenen Variablen sind Grundausstattung. Die Werte beschreiben sichtbare Operationen, interne Laufzeiten und Byteverbrauch werden nicht gemessen.</p>');}
  function build(b){
-   const refs=Object.keys(s.refs),choices=["Zahlen vergleichen","Boolesche Variable",...refs.filter(n=>Lab.obj(s,n).kind!=="Array").map(n=>n+".isEmpty()"),...refs.filter(n=>Lab.obj(s,n).kind==="Liste").map(n=>n+".hasAccess()")];
+   const refs=Object.keys(s.refs),choices=["Zahlen vergleichen",...(Object.values(s.vars).some(v=>v.type==="boolean")?["Boolesche Variable"]:[]),...refs.filter(n=>Lab.obj(s,n).kind!=="Array").map(n=>n+".isEmpty()"),...refs.filter(n=>Lab.obj(s,n).kind==="Liste").map(n=>n+".hasAccess()")];
    dialog(b==="for"?"Zählschleife erstellen":b==="while"?"Bedingte Schleife erstellen":"Verzweigung erstellen",(b==="for"?field("Anzahl der Wiederholungen (0–128)",'<input id="times" type="number" min="0" max="128" value="5">')+'<p>Im Block steht i als Zähler bereit, beispielsweise für den Index i + 1.</p>':
-    field("Bedingung",sel("condmode",choices,choices[0]))+'<div id="compare" class="parameters">'+field("Linke Seite",input("left","wert","values"))+field("Vergleich",sel("sign",["==","!=","<","<=",">",">="],"=="))+field("Rechte Seite",input("right","31","values"))+'</div><div id="boolfield" hidden>'+field("Variable",sel("boolname",Object.keys(s.vars).filter(n=>s.vars[n].type==="boolean"),"test"))+'</div><label id="negfield" hidden><input type="checkbox" id="neg"> Bedingung umkehren</label>')+
+    field("Bedingung",sel("condmode",choices,choices[0]))+'<div id="compare" class="parameters">'+field("Linke Seite",input("left",kind==="Array"?(Object.keys(s.vars).find(n=>s.vars[n].type!=="boolean")||"0"):"wert","values"))+field("Vergleich",sel("sign",["==","!=","<","<=",">",">="],"=="))+field("Rechte Seite",input("right","31","values"))+'</div><div id="boolfield" hidden>'+field("Variable",sel("boolname",Object.keys(s.vars).filter(n=>s.vars[n].type==="boolean"),"test"))+'</div><label id="negfield" hidden><input type="checkbox" id="neg"> Bedingung umkehren</label>')+
     '<div class="actions">'+btn("beginblock","Anweisungen auswählen","primary",'data-b="'+b+'"')+'</div>');
  }
  function beginBlock(b){
@@ -139,7 +146,7 @@
  function check(){
    const err=Lab.verdict(s,task,rec().answer);feedback=err;
    if(!err){
-     const r=rec(),arr=db.results[id()]??=[],item={commands:Lab.clone(r.commands),demo:r.demo,hint:r.hint,answer:r.answer};
+     const r=rec(),arr=db.results[id()]??=[],item={...(r.arrayVersion?{arrayVersion:r.arrayVersion}:{}),commands:Lab.clone(r.commands),demo:r.demo,hint:r.hint,answer:r.answer};
      if(!arr.some(v=>JSON.stringify(v)===JSON.stringify(item)))arr.push(item);
      feedback="Ziel erreicht · Ergebnis gesichert.";persist();
    }render();
@@ -152,7 +159,7 @@
      body+='<section class="result-task"><h3>'+(t+1)+' · '+Lab.tasks[t]+'</h3>';
      let any=false;
      for(const v of variants)for(const [j,r] of saved(k,t,v).entries()){
-       any=true;let st=Lab.initial(k,v);for(const c of r.commands)st=Lab.execute(st,c);
+       any=true;let st=initialFor(k,v,r);for(const c of r.commands)st=Lab.execute(st,c);
        body+='<details><summary>'+variantName(v)+' · Versuch '+(j+1)+' · '+Lab.total(st)+' Operationen</summary><p><strong>'+(!r.demo?(r.hint?'Eigener Versuch mit Hilfe (Stufe '+r.hint+')':'Selbstständig entwickelt'):'Demonstration übernommen')+'</strong></p><p>Zielzustand <code>['+Lab.logical(st).join(", ")+']</code>'+(t===0?' · Antwort: '+(r.answer?'vorhanden':'nicht vorhanden'):'')+'</p><p>Hilfsmittel: '+E(Object.keys(st.refs).slice(1).concat(Object.keys(st.vars)).join(", "))+'</p>'+metrics(st)+codeBox(Lab.code(st,r.commands))+btn("copyresult",I("copy",15)+' Code kopieren',"small",'data-k="'+k+'" data-v="'+v+'" data-t="'+t+'" data-j="'+j+'"')+'</details>';
      }
      if(!any)body+='<p class="meta">Noch kein Ergebnis gesichert.</p>';body+='</section>';
@@ -160,15 +167,19 @@
  }
  function submitDemo(){
    const steps=dem.steps;const next=newRec();next.demo=true;next.hint=4;next.commands=Lab.clone(steps);next.answer=task===0?Lab.config(variant).values.includes(Lab.config(variant).target):null;
-   db.attempts[id()]=next;replay();activeRef=s.name;form={};block=null;closeDialog();check();
+   db.attempts[id()]=next;arrayUI.reset();replay();activeRef=s.name;form={};block=null;closeDialog();check();
  }
  function abandon(fn){
    if(block){pending=fn;dialog("Block verwerfen?",'<p>Der noch nicht ausgeführte Block wird verworfen. Euer ausgeführter Versuch bleibt gespeichert.</p><div class="actions">'+btn("confirm","Block verwerfen","primary")+btn("close","Weiterarbeiten","small")+'</div>');}else fn();
  }
  let pending=null;
  async function copy(txt){try{await navigator.clipboard.writeText(txt);toast("Java-Code kopiert.");}catch{dialog("Java-Code kopieren",'<p>Markiert den Code und kopiert ihn über das Gerätemenü.</p><textarea id="copytext" readonly>'+E(txt)+'</textarea>');$("copytext").select();}}
+ document.addEventListener("input",ev=>{
+   if(kind==="Array"&&ev.target.tagName==="INPUT")arrayUI.change(ev.target);
+ });
  document.addEventListener("change",ev=>{
    const el=ev.target;
+   if(kind==="Array"&&el.tagName==="SELECT"&&el.dataset.arrayField){arrayUI.change(el);return;}
    if(el.id==="ref"){collect();activeRef=el.value;delete form.source;render();}
    if(el.id==="answer"){rec().answer=el.value===""?null:el.value==="ja";feedback="";persist();}
    if(el.id==="auxkind")$("capfield").hidden=el.value!=="Array";
@@ -179,17 +190,23 @@
  dlg.addEventListener("cancel",e=>{if(running){e.preventDefault();stop=true;}});
  dlg.addEventListener("close",()=>{clearInterval(timer);timer=null;});
  document.addEventListener("click",async ev=>{
-   const b=ev.target.closest("[data-act]");if(!b)return;
+   const b=ev.target.closest("[data-act]");
+   if(!b){
+     const tray=ev.target.closest("[data-array-tray]");
+     if(tray&&kind==="Array"&&!running){arrayUI.remember();arrayUI.act("ref",{ref:tray.dataset.arrayTray});}
+     return;
+   }
    const a=b.dataset.act;
    try{
      if(running){if(a==="abort"||a==="close")stop=true;return;}
      collect();
+     if(kind==="Array"){arrayUI.remember();if(a.startsWith("array-")){arrayUI.act(a.slice(6),b.dataset);return;}}
      switch(a){
        case "close":closeDialog();break;
        case "home":abandon(()=>{kind=null;block=null;render();});break;
        case "enter":load(b.dataset.k,focusTask[b.dataset.k]??0);break;
        case "task":abandon(()=>load(kind,Number(b.dataset.t)));break;
-       case "guide":dialog("Kurzanleitung",'<ol class="guide"><li><strong>Expertenbereich wählen.</strong> Untersucht zu zweit eine Datenstruktur und öffnet die erste Aufgabe.</li><li><strong>Methoden ausprobieren.</strong> Ein Klick führt den Aufruf aus. Rückgaben landen in der ausgewählten Variablen. Als Parameter könnt ihr einen Wert oder einen Variablennamen wählen.</li><li><strong>Ziel prüfen.</strong> Gebt beim Suchen zusätzlich eure Antwort an. Ein erfolgreicher Versuch wird mit Code und Aufwand gesichert.</li><li><strong>Ergebnisse vergleichen.</strong> Öffnet die nächste Aufgabe. Nutzt anschließend die Übersicht für eure Beurteilung auf dem Arbeitsblatt.</li></ol>');break;
+       case "guide":if(kind==="Array"){dialog("Kurzanleitung · Array",'<ol class="guide"><li>Wählt einen Speicherplatz. Im Aktionsbereich seht ihr seinen Namen und Index.</li><li>Beim Auslesen wählt ihr eine Variable oder legt direkt eine an. Beim Überschreiben wählt ihr eine Zahl, eine Variable oder einen zweiten Platz als Quelle.</li><li>Prüft euer Ziel. Erfolgreiche Versuche findet ihr unter Ergebnisse.</li></ol>');break;}dialog("Kurzanleitung",'<ol class="guide"><li><strong>Expertenbereich wählen.</strong> Untersucht zu zweit eine Datenstruktur und öffnet die erste Aufgabe.</li><li><strong>Methoden ausprobieren.</strong> Ein Klick führt den Aufruf aus. Rückgaben landen in der ausgewählten Variablen. Als Parameter könnt ihr einen Wert oder einen Variablennamen wählen.</li><li><strong>Ziel prüfen.</strong> Gebt beim Suchen zusätzlich eure Antwort an. Ein erfolgreicher Versuch wird mit Code und Aufwand gesichert.</li><li><strong>Ergebnisse vergleichen.</strong> Öffnet die nächste Aufgabe. Nutzt anschließend die Übersicht für eure Beurteilung auf dem Arbeitsblatt.</li></ol>');break;
        case "results":resultsKind=kind||resultsKind;showResults();break;
        case "helpers":helpForm();break;
        case "addvar":issue({op:"variable",name:$("varname").value.trim(),type:$("vartype").value,value:$("varval").value});break;
@@ -202,7 +219,7 @@
        case "check":check();break;
        case "tab":tab=b.dataset.v;render();break;
        case "copy":await copy(Lab.code(s,rec().commands));break;
-       case "copyresult":{const d=b.dataset;await copy(Lab.code(Lab.initial(d.k,d.v),saved(d.k,Number(d.t),d.v)[Number(d.j)].commands));break;}
+       case "copyresult":{const d=b.dataset,r=saved(d.k,Number(d.t),d.v)[Number(d.j)];await copy(Lab.code(initialFor(d.k,d.v,r),r.commands));break;}
        case "rules":rules();break;
        case "hint":hintLevel=1;rec().hint=Math.max(1,rec().hint);persist();showHints();break;
        case "hintlevel":hintLevel=Number(b.dataset.n);rec().hint=Math.max(hintLevel,rec().hint);persist();showHints();break;
